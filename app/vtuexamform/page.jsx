@@ -1,19 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 
-export default function page() {
+export default function VTUExamForm() {
   const [formData, setFormData] = useState({
     name: "",
-    course: "",
+    course: "BE",
     usn: "",
-    semester: "",
+    semester: "6",
     contact: "",
     email: "",
     accountNumber: "",
     ifscCode: "",
     bankName: "",
-    totalFees: "",
+    totalFees: "1650", // Calculated initially with 1 exam subject
+    manualOverride: false,
   });
 
   const [rows, setRows] = useState([
@@ -22,10 +23,42 @@ export default function page() {
 
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
+  // Recalculate fees automatically when rows or override status changes
+  useEffect(() => {
+    if (formData.manualOverride) return;
+
+    let examCount = 0;
+    let rvCount = 0;
+    let pcCount = 0;
+
+    rows.forEach((row) => {
+      if (row.type === "Exam") examCount++;
+      else if (row.type === "Revaluation") rvCount++;
+      else if (row.type === "Photocopy") pcCount++;
+    });
+
+    let computedTotal = 0;
+    
+    // Exam fee structure: base registration fee 1500 (if any exam paper is taken) + 150 per paper
+    if (examCount > 0) {
+      computedTotal += 1500 + examCount * 150;
+    }
+    
+    // RV and Photocopy fees
+    computedTotal += rvCount * 400;
+    computedTotal += pcCount * 300;
+
+    setFormData((prev) => ({
+      ...prev,
+      totalFees: computedTotal.toString(),
+    }));
+  }, [rows, formData.manualOverride]);
+
   const handleInputChange = (e) => {
+    const { name, value, type, checked } = e.target;
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value,
+      [name]: type === "checkbox" ? checked : value,
     });
   };
 
@@ -57,30 +90,24 @@ export default function page() {
     setRows([{ slNo: 1, subjectName: "", subjectCode: "", type: "Exam" }]);
   };
 
-  const getTotalFees = () => {
-    return parseFloat(formData.totalFees) || 0;
-  };
-
   const validateForm = () => {
     const errors = [];
-
-    if (!formData.name.trim()) errors.push("Name is required");
-    if (!formData.course.trim()) errors.push("Course is required");
+    if (!formData.name.trim()) errors.push("Candidate Name is required");
+    if (!formData.course.trim()) errors.push("Course/Branch is required");
     if (!formData.usn.trim()) errors.push("USN is required");
     if (!formData.semester.trim()) errors.push("Semester is required");
-    if (!formData.contact.trim()) errors.push("Contact is required");
-    if (!formData.email.trim()) errors.push("Email is required");
+    if (!formData.contact.trim()) errors.push("Contact Number is required");
+    if (!formData.email.trim()) errors.push("Email ID is required");
 
     const hasValidSubject = rows.some(
       (row) => row.subjectName.trim() && row.subjectCode.trim()
     );
-
     if (!hasValidSubject) {
-      errors.push("At least one complete subject entry is required");
+      errors.push("At least one complete subject (Name & Code) is required");
     }
 
-    if (!formData.totalFees.trim()) {
-      errors.push("Total fees is required");
+    if (!formData.totalFees.trim() || isNaN(parseFloat(formData.totalFees))) {
+      errors.push("A valid Total Fee amount is required");
     }
 
     return errors;
@@ -89,437 +116,456 @@ export default function page() {
   const downloadPDF = async () => {
     const errors = validateForm();
     if (errors.length > 0) {
-      alert("Please fill in all required fields:\n" + errors.join("\n"));
+      alert("Please correct the following fields:\n\n• " + errors.join("\n• "));
       return;
     }
 
     setIsGeneratingPDF(true);
-
     try {
-      await generatePrintablePDF();
-    } catch (error) {
-      console.error("Error generating PDF:", error);
-      alert("Error generating PDF. Please try again.");
+      const printWindow = window.open("", "_blank");
+      
+      // Calculate row-specific fees for high fidelity printed invoice
+      const getRowFee = (type) => {
+        if (type === "Exam") return "Rs. 150.00";
+        if (type === "Revaluation") return "Rs. 400.00";
+        if (type === "Photocopy") return "Rs. 300.00";
+        return "-";
+      };
+
+      const tableRowsHtml = rows
+        .map(
+          (row) => `
+        <tr>
+          <td style="text-align: center;">${row.slNo}</td>
+          <td style="text-align: left; padding-left: 10px;">${row.subjectName}</td>
+          <td style="text-align: center; font-family: monospace;">${row.subjectCode.toUpperCase()}</td>
+          <td style="text-align: center;">${row.type}</td>
+          <td style="text-align: right; padding-right: 15px;">${getRowFee(row.type)}</td>
+        </tr>
+      `
+        )
+        .join("");
+
+      // Calculate final breakdown info to print
+      const examCount = rows.filter(r => r.type === "Exam").length;
+      const breakdownText = examCount > 0 
+        ? `Includes Rs. 1500.00 Base Exam Fee + Rs. 150.00 per Exam paper.` 
+        : `RV/Photocopy subject fees cumulative.`;
+
+      const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>VTU Application Form - ${formData.usn}</title>
+        <style>
+          @media print {
+            body { margin: 0; }
+            .no-print { display: none !important; }
+          }
+          body {
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            line-height: 1.4;
+            margin: 15px 30px;
+            color: #000;
+          }
+          .header-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+          }
+          .logo-cell {
+            width: 70px;
+            text-align: center;
+            vertical-align: middle;
+          }
+          .logo-img {
+            height: 60px;
+            width: auto;
+          }
+          .header-text {
+            text-align: center;
+            vertical-align: middle;
+          }
+          .header-text h1 { font-size: 15px; margin: 2px 0; font-weight: bold; }
+          .header-text h2 { font-size: 12px; margin: 2px 0; font-weight: bold; }
+          .header-text h3 { font-size: 11px; margin: 2px 0; }
+          .header-text h4 { font-size: 13px; margin: 8px 0 2px 0; font-weight: bold; text-decoration: underline; }
+          
+          .info-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+          }
+          .info-table td {
+            padding: 5px;
+            border: 1px solid #000;
+          }
+          .info-table td.label {
+            font-weight: bold;
+            background-color: #f5f5f5;
+            width: 20%;
+          }
+          .info-table td.val {
+            width: 30%;
+            text-transform: uppercase;
+          }
+
+          .subjects-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            margin-bottom: 10px;
+          }
+          .subjects-table th, .subjects-table td {
+            border: 1px solid #000;
+            padding: 6px;
+          }
+          .subjects-table th {
+            background-color: #f5f5f5;
+            font-weight: bold;
+            text-align: center;
+          }
+          
+          .summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 5px;
+            margin-bottom: 15px;
+          }
+          .summary-table td {
+            padding: 6px;
+            border: 1px solid #000;
+          }
+
+          .signatures {
+            margin-top: 50px;
+            display: flex;
+            justify-content: space-between;
+          }
+          .signature-box {
+            text-align: center;
+            width: 200px;
+          }
+          .sig-line {
+            border-top: 1px solid #000;
+            margin-top: 40px;
+            font-weight: bold;
+            font-size: 11px;
+          }
+
+          .print-btn {
+            background: #1e40af;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            margin: 10px;
+          }
+          .print-btn:hover {
+            background: #1e3a8a;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="no-print" style="text-align: center; margin-bottom: 15px;">
+          <button class="print-btn" onclick="window.print()">🖨️ Print / Save as PDF (A4 Layout)</button>
+          <button class="print-btn" onclick="window.close()" style="background: #dc2626;">❌ Close</button>
+        </div>
+
+        <table class="header-table">
+          <tr>
+            <td class="logo-cell">
+              <img src="/logo.png" class="logo-img" onerror="this.style.display='none'" />
+            </td>
+            <td class="header-text">
+              <h1>GOVERNMENT OF KARNATAKA</h1>
+              <h2>Department of Collegiate & Technical Education</h2>
+              <h3>Government Engineering College, Bidar – 585403 | VTU Affiliated</h3>
+              <h4>APPLICATION FORM FOR EXAMINATION / REVALUATION / PHOTOCOPY</h4>
+            </td>
+          </tr>
+        </table>
+
+        <table class="info-table">
+          <tr>
+            <td class="label">Candidate Name:</td>
+            <td class="val">${formData.name}</td>
+            <td class="label">Course / Branch:</td>
+            <td class="val">${formData.course}</td>
+          </tr>
+          <tr>
+            <td class="label">USN No:</td>
+            <td class="val" style="font-family: monospace; font-weight: bold;">${formData.usn}</td>
+            <td class="label">Current Semester:</td>
+            <td class="val">${formData.semester}</td>
+          </tr>
+          <tr>
+            <td class="label">Contact No:</td>
+            <td class="val">${formData.contact}</td>
+            <td class="label">Email ID:</td>
+            <td class="val" style="text-transform: none;">${formData.email}</td>
+          </tr>
+        </table>
+
+        <div style="font-weight: bold; font-size: 12px; margin-top: 15px; margin-bottom: 5px; color: #1e40af; text-align: center;">
+          SUBJECTS APPLIED DETAILS
+        </div>
+
+        <table class="subjects-table">
+          <thead>
+            <tr>
+              <th style="width: 8%;">Sl. No</th>
+              <th style="width: 47%;">Subject Title</th>
+              <th style="width: 15%;">Subject Code</th>
+              <th style="width: 15%;">Type</th>
+              <th style="width: 15%;">Unit Fee</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRowsHtml}
+          </tbody>
+        </table>
+
+        <table class="summary-table">
+          <tr>
+            <td style="width: 60%; font-size: 10px; color: #555;">
+              <strong>Note:</strong> ${breakdownText}
+            </td>
+            <td style="width: 20%; font-weight: bold; background-color: #f5f5f5; text-align: right;">Total Subjects:</td>
+            <td style="width: 20%; font-weight: bold; text-align: center;">${rows.length}</td>
+          </tr>
+          <tr>
+            <td style="font-size: 10px; color: #555;">
+              <strong>Bank Reference:</strong> ${formData.bankName ? `${formData.bankName} - A/C: ${formData.accountNumber}` : 'Not Specified'}
+            </td>
+            <td style="font-weight: bold; background-color: #f5f5f5; text-align: right; font-size: 12px; color: #1e40af;">Total Fees Paid:</td>
+            <td style="font-weight: bold; text-align: center; font-size: 12px; color: #1e40af;">Rs. ${parseFloat(formData.totalFees).toFixed(2)}</td>
+          </tr>
+        </table>
+
+        <div style="margin-top: 15px; border: 1px solid #000; padding: 8px; font-size: 10px; line-height: 1.5;">
+          <strong>Candidate Declaration:</strong> I hereby declare that the details furnished above are correct and authentic to the best of my knowledge. I have selected the subjects correctly and paid the prescribed fees online. I understand that any discrepancy in subject codes may lead to rejection of my application.
+        </div>
+
+        <div class="signatures">
+          <div class="signature-box">
+            <div class="sig-line">HOD Signature (Branch)</div>
+          </div>
+          <div class="signature-box">
+            <div class="sig-line">Office / Verifier Signature</div>
+          </div>
+          <div class="signature-box">
+            <div class="sig-line">Candidate Signature</div>
+          </div>
+        </div>
+      </body>
+      </html>
+      `;
+
+      printWindow.document.write(htmlContent);
+      printWindow.document.close();
+      printWindow.focus();
+    } catch (err) {
+      console.error(err);
+      alert("Error triggering print layout. Please review details.");
     } finally {
       setIsGeneratingPDF(false);
     }
   };
 
-  const generatePrintablePDF = async () => {
-    // Create a printable HTML version and use browser's print functionality
-    const printWindow = window.open("", "_blank");
-
-    const htmlContent = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-     
-      <style>
-        @media print {
-          body { margin: 0; }
-          .no-print { display: none !important; }
-        }
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 12px;
-          line-height: 1.4;
-          margin:2px 20px;
-          color: #000;
-        }
-        .header {
-          text-align: center;
-          margin-bottom:5px;
-          border-bottom: 2px solid #000;
-          padding-bottom: 5px;
-        }
-        .header h1 { font-size: 16px; margin: 5px 0; }
-        .header h2 { font-size: 14px; margin: 3px 0; }
-        .header h3 { font-size: 14px; margin: 3px 0; }
-        .header h4 { font-size: 12px; margin: 3px 0; color: #666; }
-        .header h5 { font-size: 16px; margin-top: 5px 0;}
-        
-        .section {
-          margin-bottom: 7px;
-        }
-        .section-title {
-          font-size: 14px;
-          font-weight: bold;
-          color: #1e40af;
-          margin-bottom: 7px;
-          text-align:center;
-        }
-        
-        .details-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 15px;
-          margin-bottom: 5px;
-        }
-        
-        .field {
-          margin-bottom: 6px;
-        }
-        .field-label {
-          font-weight: bold;
-          margin-bottom: 3px;
-        }
-        .field-value {
-          border-bottom: 1px solid #000;
-          padding-bottom: 2px;
-          min-height: 10px;
-        }
-        
-        .table {
-          width: 100%;
-          border-collapse: collapse;
-          margin-bottom: 15px;
-        }
-        .table th, .table td {
-          border: 1px solid #000;
-          padding: 8px;
-          text-align: left;
-        }
-        .table th {
-          background-color: #f0f0f0;
-          font-weight: bold;
-          text-align: center;
-        }
-        .table td:first-child {
-          text-align: center;
-        }
-        
-        .totals {
-          display:flex;
-          justify-content:space-between;
-          margin-top: 10px;
-          font-weight: bold;
-        }
-        
-        .signatures {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 50px;
-          margin-top:10px;
-        }
-        .signature {
-          text-align: center;
-        }
-        .signature-line {
-          border-bottom: 1px solid #000;
-          height: 40px;
-          margin-bottom: 5px;
-        }
-        
-        .print-btn {
-          background: #1e40af;
-          color: white;
-          padding: 10px 20px;
-          border: none;
-          border-radius: 5px;
-          cursor: pointer;
-          font-size: 14px;
-          margin: 20px 0;
-        }
-        .print-btn:hover {
-          background: #1e3a8a;
-        }
-      </style>
-    </head>
-    <body>
-      <div class="no-print">
-        <button class="print-btn" onclick="window.print(); setTimeout(() => alert('page layout should be A4 !.'), 1000);">🖨️ Print / Save as PDF</button>
-        <button class="print-btn" onclick="window.close()" style="background: #dc2626;">❌ Close</button>
-      </div>
-      
-      <div class="header">
-      <img src="/logo.png" alt="GEC Bidar Logo" style="height:50px; width:60px; margin-bottom:2px;" onerror="this.style.display='none'" />
-        <h1>Government of Karnataka</h1>
-        <h2>Department of Collegiate & Technical Education</h2>
-        <h3>Government Engineering College, Bidar – 585403</h3>
-        <h4>VTU Belagavi</h4>
-        <h5>APPLICATION FORM FOR EXAMINATION / REVALUATION / PHOTOCOPY</h5>
-      </div>
-
-      <div class="section">
-        
-        <div class="details-grid">
-          <div class="field">
-            <div class="field-label">Name of Candidate:</div>
-            <div class="field-value">${formData.name}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">Course / Branch:</div>
-            <div class="field-value">${formData.course}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">USN No:</div>
-            <div class="field-value">${formData.usn}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">Semester:</div>
-            <div class="field-value">${formData.semester}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">Contact No:</div>
-            <div class="field-value">${formData.contact}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">Email ID:</div>
-            <div class="field-value">${formData.email}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Subjects Applied for Exam/RV/PC</div>
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Sl. No</th>
-              <th>Subject Name</th>
-              <th>Subject Code</th>
-              <th>Type</th>
-              <th>Fee Paid (Rs.)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows
-              .map(
-                (row) => `
-              <tr>
-                <td>${row.slNo}</td>
-                <td>${row.subjectName}</td>
-                <td>${row.subjectCode}</td>
-                <td>${row.type}</td>
-                <td></td>
-              </tr>
-            `
-              )
-              .join("")}
-          </tbody>
-        </table>
-        
-        <div class="totals">
-          <div>Total Subjects: ${rows.length}</div>
-          <div>Total Fees: Rs. ${getTotalFees().toFixed(2)}</div>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">Bank Details</div>
-        <div class="details-grid">
-          <div class="field">
-            <div class="field-label">Account Number:</div>
-            <div class="field-value">${formData.accountNumber}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">IFSC Code:</div>
-            <div class="field-value">${formData.ifscCode}</div>
-          </div>
-          <div class="field">
-            <div class="field-label">Bank Name:</div>
-            <div class="field-value">${formData.bankName}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="signatures">
-        <div class="signature">
-          <div class="signature-line"></div>
-          <div>Candidate Signature</div>
-        </div>
-        <div class="signature">
-          <div class="signature-line"></div>
-          <div>HOD Signature</div>
-        </div>
-      </div>
-    </body>
-    </html>
-    `;
-
-    printWindow.document.write(htmlContent);
-    printWindow.document.close();
-
-    // Auto-focus the print window
-    printWindow.focus();
-  };
-
-  const resetForm = () => {
-    setFormData({
-      name: "",
-      course: "",
-      usn: "",
-      semester: "",
-      contact: "",
-      email: "",
-      accountNumber: "",
-      ifscCode: "",
-      bankName: "",
-      totalFees: "",
-    });
-    setRows([{ slNo: 1, subjectName: "", subjectCode: "", type: "Exam" }]);
-  };
-
   return (
-    <div className="min-h-screen bg-gray-50 py-6 px-4 text-black">
-      <div className="max-w-4xl mx-auto">
-        {/* Form Container */}
-        <div className="bg-white shadow-lg rounded-lg overflow-hidden">
-          {/* Form Content */}
-          <div id="form-content" className="p-8">
-            {/* Header */}
-            <div className="text-center mb-8 pb-4 border-b-2 border-black">
-              <img
-                src="/logo.png"
-                alt="GEC Bidar Logo"
-                className="h-[50px] w-[60px] mb-[2px] m-auto"
-                onError={(e) => (e.target.style.display = "none")}
-              />
-              <h1 className="text-lg font-bold mb-1">
-                Government of Karnataka
-              </h1>
-              <h2 className="text-base font-semibold mb-1">
-                Department of Collegiate & Technical Education
-              </h2>
-              <h3 className="text-base font-semibold mb-1">
-                Government Engineering College, Bidar – 585403
-              </h3>
-              <h4 className="text-sm mb-2 text-gray-600">VTU Belagavi</h4>
-              <h5 className="text-lg font-bold underline">
-                APPLICATION FORM FOR EXAMINATION / REVALUATION / PHOTOCOPY
-              </h5>
-            </div>
+    <div className="flex-1 py-12 px-4 sm:px-6 lg:px-8 bg-gradient-to-br from-slate-50 to-indigo-50/20 text-gray-900">
+      <div className="max-w-4xl mx-auto bg-white shadow-xl rounded-2xl border border-slate-100 overflow-hidden">
+        
+        {/* Header */}
+        <div className="bg-indigo-600 px-8 py-6 text-white text-center relative">
+          <h1 className="text-2xl font-bold tracking-wide">VTU EXAM APPLICATION PORTAL</h1>
+          <p className="text-indigo-100 text-sm mt-1">Government Engineering College, Bidar – 585403</p>
+        </div>
+
+        {/* Form */}
+        <div className="p-8">
+          <div className="space-y-8">
+            
             {/* Candidate Details */}
-            <div className="mb-4">
-              <h3 className="text-base font-semibold mb-2 text-blue-800">
-                Candidate Details
+            <div>
+              <h3 className="text-lg font-bold text-slate-800 border-b border-slate-200 pb-2 mb-4 flex items-center gap-2">
+                <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+                1. Candidate Information
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {[
-                  ["Name of Candidate", "name", "text"],
-                  ["Course / Branch", "course", "text"],
-                  ["USN No", "usn", "text"],
-                  ["Semester", "semester", "text"],
-                  ["Contact No", "contact", "tel"],
-                  ["Email ID", "email", "email"],
-                ].map(([label, field, type]) => (
-                  <div key={field} className="relative">
-                    <label className="block text-xs font-medium mb-1 text-gray-700">
-                      {label}: <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type={type}
-                      name={field}
-                      value={formData[field]}
-                      onChange={handleInputChange}
-                      className="w-full border-0 border-b border-gray-300 focus:border-blue-500 focus:outline-none pb-1 text-sm bg-transparent transition-colors text-black"
-                      placeholder={`Enter ${label.toLowerCase()}`}
-                      required
-                    />
-                  </div>
-                ))}
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Candidate Full Name <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    name="name"
+                    value={formData.name}
+                    onChange={handleInputChange}
+                    placeholder="Enter student name"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors uppercase font-medium text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Course &amp; Branch <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    name="course"
+                    value={formData.course}
+                    onChange={handleInputChange}
+                    placeholder="e.g. BE - Computer Science"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-medium text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">University Seat Number (USN) <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    name="usn"
+                    value={formData.usn}
+                    onChange={handleInputChange}
+                    placeholder="e.g. 3DG22CS011"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-semibold uppercase tracking-wider text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Semester <span className="text-red-500">*</span></label>
+                  <select
+                    name="semester"
+                    value={formData.semester}
+                    onChange={handleInputChange}
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-medium text-slate-850"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
+                      <option key={sem} value={sem.toString()}>
+                        Semester {sem}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Contact Number <span className="text-red-500">*</span></label>
+                  <input
+                    type="tel"
+                    name="contact"
+                    value={formData.contact}
+                    onChange={handleInputChange}
+                    placeholder="10-digit mobile number"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-medium text-slate-800"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Email ID <span className="text-red-500">*</span></label>
+                  <input
+                    type="email"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    placeholder="student@example.com"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-medium text-slate-800"
+                    required
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Subjects Table */}
-            <div className="mb-4">
-              <div className="flex justify-between items-center mb-2">
-                <h3 className="text-base font-semibold text-blue-800">
-                  Subject Details
+            {/* Subject Details Table */}
+            <div>
+              <div className="flex justify-between items-center border-b border-slate-200 pb-2 mb-4">
+                <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+                  2. Applied Subjects details
                 </h3>
+                
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={addSubject}
-                    className="bg-green-500 hover:bg-green-600 text-white px-2 py-1 rounded text-xs font-medium transition-colors"
+                    className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer"
                   >
-                    + Add
+                    + Add Subject
                   </button>
                   {rows.length > 1 && (
                     <button
+                      type="button"
                       onClick={removeLastSubject}
-                      className="bg-red-500 hover:bg-red-600 text-white px-2 py-1 rounded text-xs font-medium transition-colors"
+                      className="bg-rose-50 text-rose-700 hover:bg-rose-100 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer"
                     >
-                      Remove
+                      Remove Last
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="overflow-x-auto border border-gray-300 rounded">
-                <table className="w-full">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full border-collapse">
                   <thead>
-                    <tr className="bg-blue-100">
-                      <th className="border border-gray-300 p-2 text-xs font-semibold text-center">
-                        Sl. No
-                      </th>
-                      <th className="border border-gray-300 p-2 text-xs font-semibold">
-                        Subject Name
-                      </th>
-                      <th className="border border-gray-300 p-2 text-xs font-semibold">
-                        Subject Code
-                      </th>
-                      <th className="border border-gray-300 p-2 text-xs font-semibold">
-                        Type
-                      </th>
-                      <th className="border border-gray-300 p-2 text-xs font-semibold">
-                        Fee Paid (Rs.)
-                      </th>
+                    <tr className="bg-slate-50 text-slate-700 text-xs font-bold uppercase border-b border-slate-250">
+                      <th className="p-3 text-center w-12 border-r border-slate-200">Sl</th>
+                      <th className="p-3 text-left border-r border-slate-200">Subject Name</th>
+                      <th className="p-3 text-center w-36 border-r border-slate-200">Subject Code</th>
+                      <th className="p-3 text-center w-36 border-r border-slate-200">Apply Type</th>
+                      <th className="p-3 text-right w-36">Est. Unit Cost</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {rows.map((row, index) => (
+                  <tbody className="text-sm">
+                    {rows.map((row, idx) => (
                       <tr
-                        key={index}
-                        className={index % 2 === 0 ? "bg-white" : "bg-gray-50"}
+                        key={idx}
+                        className={`border-b border-slate-100 last:border-0 ${
+                          idx % 2 === 0 ? "bg-white" : "bg-slate-50/30"
+                        }`}
                       >
-                        <td className="border border-gray-300 p-1 text-center font-medium text-xs">
+                        <td className="p-3 text-center font-bold border-r border-slate-150 text-slate-500">
                           {row.slNo}
                         </td>
-                        <td className="border border-gray-300 p-1">
+                        <td className="p-2 border-r border-slate-150">
                           <input
                             type="text"
                             value={row.subjectName}
-                            onChange={(e) =>
-                              handleRowChange(
-                                index,
-                                "subjectName",
-                                e.target.value
-                              )
-                            }
-                            className="w-full focus:outline-none text-xs bg-transparent"
-                            placeholder="Enter subject name"
+                            onChange={(e) => handleRowChange(idx, "subjectName", e.target.value)}
+                            placeholder="Enter full subject title"
+                            className="w-full px-2 py-1 outline-none text-slate-800 font-medium placeholder-slate-400 bg-transparent"
+                            required
                           />
                         </td>
-                        <td className="border border-gray-300 p-1">
+                        <td className="p-2 border-r border-slate-150">
                           <input
                             type="text"
                             value={row.subjectCode}
-                            onChange={(e) =>
-                              handleRowChange(
-                                index,
-                                "subjectCode",
-                                e.target.value
-                              )
-                            }
-                            className="w-full focus:outline-none text-xs bg-transparent"
-                            placeholder="Code"
+                            onChange={(e) => handleRowChange(idx, "subjectCode", e.target.value)}
+                            placeholder="e.g. BCS601"
+                            className="w-full px-2 py-1 outline-none text-slate-850 font-mono text-center uppercase placeholder-slate-400 bg-transparent"
+                            required
                           />
                         </td>
-                        <td className="border border-gray-300 p-1">
+                        <td className="p-2 border-r border-slate-150">
                           <select
                             value={row.type}
-                            onChange={(e) =>
-                              handleRowChange(index, "type", e.target.value)
-                            }
-                            className="w-full focus:outline-none text-xs bg-transparent"
+                            onChange={(e) => handleRowChange(idx, "type", e.target.value)}
+                            className="w-full px-2 py-1 outline-none text-slate-800 font-medium bg-transparent"
                           >
-                            <option value="Exam">Exam</option>
+                            <option value="Exam">Regular Exam</option>
                             <option value="Revaluation">Revaluation</option>
-                            <option value="Photocopy">Photocopy</option>
+                            <option value="Photocopy">Photocopy Paper</option>
                           </select>
                         </td>
-                        <td className="border border-gray-300 p-1">
-                          <span className="text-xs text-gray-400">-</span>
+                        <td className="p-3 text-right text-slate-500 font-medium">
+                          {row.type === "Exam" && "Rs. 150.00 (+Base)"}
+                          {row.type === "Revaluation" && "Rs. 400.00"}
+                          {row.type === "Photocopy" && "Rs. 300.00"}
                         </td>
                       </tr>
                     ))}
@@ -527,103 +573,172 @@ export default function page() {
                 </table>
               </div>
 
-              {/* Total Summary */}
-              <div className="mt-2 p-2 bg-blue-50 rounded">
-                <div className="flex justify-between items-center text-xs">
-                  <div>
-                    <span className="font-medium">Total Subjects: </span>
-                    <span className="font-bold text-blue-800">
-                      {rows.length}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">Total Fees: Rs.</span>
+              {/* Dynamic Fee Calculation summary box */}
+              <div className="mt-4 p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div className="text-xs text-slate-500">
+                  <p className="font-bold text-slate-700 uppercase mb-0.5">Estimated VTU Fee Structure:</p>
+                  <p>• Regular Exam: Rs. 1500.00 base application fee + Rs. 150.00 per subject.</p>
+                  <p>• Revaluation: Rs. 400.00 / subject. &nbsp;&nbsp;|&nbsp;&nbsp; Photocopy: Rs. 300.00 / subject.</p>
+                </div>
+                
+                <div className="flex items-center gap-4 self-end md:self-auto">
+                  <div className="flex items-center gap-2 border border-slate-200 bg-white rounded-lg px-3 py-1">
                     <input
-                      type="number"
-                      name="totalFees"
-                      value={formData.totalFees}
+                      type="checkbox"
+                      id="manualOverride"
+                      name="manualOverride"
+                      checked={formData.manualOverride}
                       onChange={handleInputChange}
-                      className="w-20 border border-gray-300 rounded px-2 py-1 text-xs font-bold text-green-700 focus:outline-none focus:border-blue-500"
-                      placeholder="0.00"
-                      min="0"
-                      step="0.01"
+                      className="w-4 h-4 text-indigo-650 cursor-pointer"
                     />
+                    <label htmlFor="manualOverride" className="text-xs font-semibold text-slate-650 cursor-pointer select-none">
+                      Override Fee
+                    </label>
+                  </div>
+                  
+                  <div className="text-right">
+                    <span className="text-xs font-semibold text-slate-500 uppercase block">Total Fees Due (Rs.)</span>
+                    <div className="flex items-center gap-1.5 mt-0.5 justify-end">
+                      <span className="font-bold text-slate-650">Rs.</span>
+                      <input
+                        type="number"
+                        name="totalFees"
+                        value={formData.totalFees}
+                        onChange={handleInputChange}
+                        disabled={!formData.manualOverride}
+                        className={`w-28 text-right font-black text-lg bg-transparent border-b outline-none ${
+                          formData.manualOverride 
+                            ? "border-indigo-500 text-indigo-700" 
+                            : "border-transparent text-slate-800"
+                        }`}
+                        min="0"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Bank Details */}
-            <div className="mb-4">
-              <h3 className="text-base font-semibold mb-2 text-blue-800">
-                Bank Details
+            <div>
+              <h3 className="text-lg font-bold text-slate-800 border-b border-slate-200 pb-2 mb-4 flex items-center gap-2">
+                <span className="w-1.5 h-5 bg-indigo-600 rounded-full"></span>
+                3. Student Bank details (For refunds if applicable)
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  ["Account Number", "accountNumber", "text"],
-                  ["IFSC Code", "ifscCode", "text"],
-                  ["Bank Name", "bankName", "text"],
-                ].map(([label, field, type]) => (
-                  <div key={field} className="relative">
-                    <label className="block text-xs font-medium mb-1 text-gray-700">
-                      {label}:
-                    </label>
-                    <input
-                      type={type}
-                      name={field}
-                      value={formData[field]}
-                      onChange={handleInputChange}
-                      className="w-full border-0 border-b border-gray-300 focus:border-blue-500 focus:outline-none pb-1 text-sm bg-transparent transition-colors"
-                      placeholder={`Enter ${label.toLowerCase()}`}
-                    />
-                  </div>
-                ))}
+              
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Account Number</label>
+                  <input
+                    type="text"
+                    name="accountNumber"
+                    value={formData.accountNumber}
+                    onChange={handleInputChange}
+                    placeholder="Enter bank account no"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-mono font-medium text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">IFSC Code</label>
+                  <input
+                    type="text"
+                    name="ifscCode"
+                    value={formData.ifscCode}
+                    onChange={handleInputChange}
+                    placeholder="e.g. SBIN0000854"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-mono font-semibold text-slate-800 uppercase"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Bank Name &amp; Branch</label>
+                  <input
+                    type="text"
+                    name="bankName"
+                    value={formData.bankName}
+                    onChange={handleInputChange}
+                    placeholder="e.g. State Bank of India"
+                    className="w-full border-b-2 border-slate-200 focus:border-indigo-500 outline-none pb-1.5 text-sm transition-colors font-medium text-slate-800"
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Signatures */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-6">
-              <div className="text-center">
-                <div className="h-8 border-b border-black mb-1"></div>
-                <p className="text-xs font-medium">Candidate Signature</p>
-              </div>
-              <div className="text-center">
-                <div className="h-8 border-b border-black mb-1"></div>
-                <p className="text-xs font-medium">HOD Signature</p>
-              </div>
-            </div>
           </div>
 
-          {/* Control Panel */}
-          <div className="bg-gray-100 p-4 border-t">
-            <div className="flex flex-wrap gap-2 justify-center">
-              <button
-                onClick={clearAllSubjects}
-                className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded font-medium transition-colors text-sm"
-              >
-                Clear Subjects
-              </button>
-              <button
-                onClick={resetForm}
-                className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded font-medium transition-colors text-sm"
-              >
-                Reset Form
-              </button>
-              <button
-                onClick={downloadPDF}
-                disabled={isGeneratingPDF}
-                className={`px-6 py-2 rounded font-semibold transition-colors text-white text-sm ${
-                  isGeneratingPDF
-                    ? "bg-gray-400 cursor-not-allowed"
-                    : "bg-blue-600 hover:bg-blue-700"
-                }`}
-              >
-                {isGeneratingPDF ? "Generating..." : "Download PDF"}
-              </button>
-            </div>
+          {/* Action buttons */}
+          <div className="mt-10 border-t border-slate-100 pt-6 flex flex-wrap justify-end gap-3">
+            <button
+              onClick={clearAllSubjects}
+              className="px-4 py-2.5 rounded-lg border border-slate-200 text-slate-550 font-bold hover:bg-slate-50 transition-all cursor-pointer text-xs"
+            >
+              Clear Subjects
+            </button>
+            <button
+              onClick={handleLoadSample}
+              className="px-4 py-2.5 rounded-lg bg-indigo-50 border border-indigo-150 text-indigo-700 font-bold hover:bg-indigo-100 transition-all cursor-pointer text-xs"
+            >
+              Load Sample Data
+            </button>
+            <button
+              onClick={resetForm}
+              className="px-4 py-2.5 rounded-lg border border-slate-200 text-slate-650 font-bold hover:bg-slate-50 transition-all cursor-pointer text-xs"
+            >
+              Reset Form
+            </button>
+            <button
+              onClick={downloadPDF}
+              disabled={isGeneratingPDF}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-2.5 rounded-lg shadow-md hover:shadow-lg active:scale-[0.98] transition-all cursor-pointer text-sm flex items-center gap-2"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+              {isGeneratingPDF ? "Compiling PDF..." : "Print / Download PDF"}
+            </button>
           </div>
+
         </div>
       </div>
     </div>
   );
+
+  function resetForm() {
+    setFormData({
+      name: "",
+      course: "BE",
+      usn: "",
+      semester: "6",
+      contact: "",
+      email: "",
+      accountNumber: "",
+      ifscCode: "",
+      bankName: "",
+      totalFees: "1650",
+      manualOverride: false,
+    });
+    setRows([{ slNo: 1, subjectName: "", subjectCode: "", type: "Exam" }]);
+  }
+
+  function handleLoadSample() {
+    setFormData({
+      name: "ANWAR PATEL",
+      course: "BE - Computer Science & Engineering",
+      usn: "3DG22CS011",
+      semester: "6",
+      contact: "9876543210",
+      email: "anwarpatel@example.com",
+      accountNumber: "38920192831",
+      ifscCode: "SBIN0000854",
+      bankName: "State Bank of India",
+      totalFees: "1950",
+      manualOverride: false,
+    });
+    setRows([
+      { slNo: 1, subjectName: "CLOUD COMPUTING", subjectCode: "BCS601", type: "Exam" },
+      { slNo: 2, subjectName: "MACHINE LEARNING", subjectCode: "BCS602", type: "Exam" },
+      { slNo: 3, subjectName: "DEVOPS", subjectCode: "BCSL657D", type: "Exam" },
+    ]);
+  }
 }
