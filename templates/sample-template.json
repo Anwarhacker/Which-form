@@ -1,0 +1,33 @@
+{
+  "title": "Student Application Form",
+  "description": "Dynamic schema-driven form template",
+  "fields": [
+    {
+      "label": "Student Name",
+      "name": "studentName",
+      "type": "text",
+      "required": true,
+      "placeholder": "Enter full name"
+    },
+    {
+      "label": "USN",
+      "name": "usn",
+      "type": "text",
+      "required": true
+    },
+    {
+      "label": "CGPA",
+      "name": "cgpa",
+      "type": "number",
+      "required": true,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "label": "Department",
+      "name": "department",
+      "type": "select",
+      "options": ["CSE", "ISE", "ECE", "MECH"]
+    }
+  ]
+}
